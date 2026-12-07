@@ -1,3 +1,5 @@
 # The login shells chpass(1) accepts.
 
 /bin/sh
+/bin/bash
+/bin/zsh

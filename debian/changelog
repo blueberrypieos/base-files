@@ -1,3 +1,10 @@
+base-files (13) blueberry-pie-os; urgency=medium
+
+  * /etc/shells lists /bin/bash and /bin/zsh. chpass accepts them as login
+    shells, and warns if one is not installed.
+
+ -- Maxwell <maxwell@blueberrypieos.com>  Mon, 07 Dec 2026 07:07:36 +0000
+
 base-files (12) blueberry-pie-os; urgency=medium
 
   * The group video has gid 93. Its members can use the display and GPU
