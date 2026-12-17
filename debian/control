@@ -13,7 +13,7 @@ Package: base-files
 Architecture: darwin-arm64
 Essential: yes
 Priority: required
-Depends: opendirectoryd
+Depends: libsystem, opendirectoryd
 Breaks: dhcpc (<< 4)
 Description: root layout, /etc defaults and licence texts
  The root's directories. /etc, /tmp and /var are links into /private.

@@ -1,3 +1,24 @@
+base-files (16) blueberry-pie-os; urgency=medium
+
+  * The system account _greeter, uid and gid 92, runs the login greeter.
+    rc adds it to video at boot. The postinst updates the accounts
+    when configuring the running system.
+  * Remove the input group. An upgrade of the running system deletes
+    its record if the group is empty and still has gid 97.
+  * The kernel log of the previous boot is kept in
+    /var/log/kernel-previous.log, also after a hard reset.
+  * rc rotates kernel logs in the background. After three seconds the
+    watcher takes over a pending rotation. It retries with backoff on
+    a read-only file system. rc restarts the watcher if it exits.
+  * The watcher batches log flushes over four seconds. The final save
+    at shutdown has a three-second limit.
+  * Replace kernel logs that have extra hard links. Empty captures leave
+    earlier logs in place. The log keeps repeated complete lines when
+    the kernel buffer wraps.
+  * rc loads the trust cache early in boot if trustcache is installed.
+
+ -- Maxwell <maxwell@blueberrypieos.com>  Tue, 15 Dec 2026 05:00:00 +0000
+
 base-files (13) blueberry-pie-os; urgency=medium
 
   * /etc/shells lists /bin/bash and /bin/zsh. chpass accepts them as login

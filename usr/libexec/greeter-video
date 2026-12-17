@@ -1,0 +1,22 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 The Blueberry Pie OS Authors
+
+set -e
+user=$(dscl . -read /Users/_greeter GeneratedUID)
+uuid=$(printf '%s\n' "$user" | awk '$1 == "GeneratedUID:" { print $2 }')
+[ -n "$uuid" ] || exit 1
+video=$(dscl . -read /Groups/video)
+
+ensure_member() {
+	present=$(printf '%s\n' "$video" | awk -v key="$1:" -v value="$2" '
+		/^[^[:space:]]/ { field = $1 }
+		field == key {
+			for (i = 1; i <= NF; i++)
+				if ($i == value) { print 1; exit }
+		}')
+	[ -n "$present" ] || dscl . -append /Groups/video "$1" "$2"
+}
+
+ensure_member GroupMembership _greeter
+ensure_member GroupMembers "$uuid"

@@ -47,6 +47,47 @@ if (umask 077; sysctl -n kern.previous_panic > /var/log/.panic.new) 2>/dev/null 
 fi
 rm -f /var/log/.panic.new
 
+if [ -x /usr/libexec/trustcache ]; then
+	/usr/libexec/trustcache || echo "rc: the trust cache was not loaded" >&2
+fi
+
+(
+	trap '' HUP
+	/usr/libexec/kernel-log rotate &
+	pid=$!
+	n=0
+	while [ "$n" -lt 30 ] && kill -0 "$pid" 2>/dev/null; do
+		sleep 0.1
+		n=$((n + 1))
+	done
+	status=0
+	if kill -0 "$pid" 2>/dev/null; then
+		kill -KILL "$pid" 2>/dev/null
+		echo "rc: kernel-log rotation timed out after 3 s, retrying in watcher" >&2
+		sleep 1
+	else
+		wait "$pid" || status=$?
+		case "$status" in 0|75) ;; *) exit 0 ;; esac
+	fi
+	delay=1
+	while :; do
+		if [ "$status" -eq 75 ]; then
+			if [ "$delay" -eq 1 ]; then
+				echo "rc: kernel-log rotation on read-only file system, retrying" >&2
+			fi
+			sleep "$delay"
+			[ "$delay" -ge 32 ] || delay=$((delay * 2))
+		fi
+		/usr/libexec/kernel-log watch
+		status=$?
+		case "$status" in
+		75) continue ;;
+		73|126|127) exit 0 ;;
+		*) sleep 1; delay=1 ;;
+		esac
+	done
+) &
+
 # notifyd first: the notify(3) server the others post to and watch
 # (time zone, network changes, ...). Clients find it only once it has
 # checked in, so wait for that (a second at most).
@@ -117,6 +158,9 @@ if [ -x /usr/libexec/opendirectoryd ]; then
 		fi
 		sleep 0.2
 	done
+	if [ "$n" -lt 50 ]; then
+		/usr/libexec/greeter-video || echo "rc: _greeter video membership update failed" >&2
+	fi
 fi
 
 # Dirty buffers go to disk every 30 s, as BSD's update(8) has them: the

@@ -7,4 +7,42 @@ if [ "$1" = configure ]; then
 		dpkg-statoverride --list "$d" > /dev/null ||
 			dpkg-statoverride --update --add '#0' '#0' 1777 "$d"
 	done
+	[ -z "$DPKG_ROOT" ] || exit 0
+	node=/var/db/dslocal/nodes/Default
+	if [ -d "$node/users" ] && [ -d "$node/groups" ]; then
+		added=
+		for f in /usr/share/base-files/dslocal/users/*.plist \
+			/usr/share/base-files/dslocal/groups/*.plist; do
+			[ -f "$f" ] || continue
+			t="$node/${f#/usr/share/base-files/dslocal/}"
+			[ -e "$t" ] && continue
+			install -m 600 "$f" "$t.tmp"
+			mv "$t.tmp" "$t"
+			added=1
+		done
+		if [ -n "$added" ] && pkill -x opendirectoryd; then
+			n=0
+			until dscl . -read /Users/_greeter RecordName > /dev/null 2>&1; do
+				n=$((n + 1))
+				[ $n -lt 50 ] || break
+				sleep 0.2
+			done
+		fi
+		if dscl . -read /Users/_greeter RecordName > /dev/null 2>&1; then
+			/usr/libexec/greeter-video
+		fi
+		if [ -n "$2" ] && dpkg --compare-versions "$2" lt 16 &&
+		   input=$(dscl . -read /Groups/input 2>/dev/null) &&
+		   printf '%s\n' "$input" | awk '
+			/^PrimaryGroupID: 97$/ { input = 1 }
+			/^[^[:space:]]/ {
+				list = $1 ~ /^(GroupMembership|GroupMembers|NestedGroups):$/
+				if (list && NF > 1) members = 1
+				next
+			}
+			list && NF { members = 1 }
+			END { exit !(input && !members) }'; then
+			dscl . -delete /Groups/input
+		fi
+	fi
 fi

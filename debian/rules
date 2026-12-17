@@ -10,11 +10,16 @@ DIRS := dev sbin bin cores Volumes private private/etc private/tmp private/var \
 	private/var/empty private/var/folders private/var/folders/zz Users
 STICKY := private/tmp private/var/tmp private/var/folders/zz
 
-build build-arch build-indep:
+build: build-arch build-indep
+build-indep:
+build-arch:
+	$(MAKE) -f /usr/share/pietoolchain/rules.mk -f /usr/share/pietoolchain/tools.mk \
+		SYSROOT='$$(SDK)' TOOLS=kernel-log kernel-log_SRCS=usr/libexec/kernel-log.c \
+		kernel-log_DIR=usr/libexec install-tools
 
 binary: binary-arch binary-indep
 binary-indep:
-binary-arch:
+binary-arch: build-arch
 	rm -rf $(D)
 	install -d -m 755 $(D) $(D)/usr $(D)/usr/share $(D)/usr/share/common-licenses
 	set -e; for x in $(DIRS); do install -d -m 755 $(D)/$$x; done
@@ -24,6 +29,8 @@ binary-arch:
 	ln -s private/var $(D)/var
 	find etc -maxdepth 1 -type f -exec install -m 644 {} $(D)/private/etc/ \;
 	install -D -m 755 usr/libexec/clock-wait $(D)/usr/libexec/clock-wait
+	install -m 755 usr/libexec/greeter-video $(D)/usr/libexec/
+	install -m 755 debian/build/root/usr/libexec/kernel-log $(D)/usr/libexec/
 	install -D -m 755 usr/libexec/pie-boot-partition $(D)/usr/libexec/pie-boot-partition
 	install -D -m 644 etc/apt/apt.conf.d/50clock-wait $(D)/private/etc/apt/apt.conf.d/50clock-wait
 	chmod 600 $(D)/private/etc/master.passwd
@@ -53,6 +60,6 @@ binary-arch:
 	dpkg-deb --root-owner-group -Zxz --build $(D) ..
 
 clean:
-	rm -rf $(D) debian/files debian/*.substvars
+	rm -rf $(D) debian/build debian/files debian/*.substvars
 
 .PHONY: build build-arch build-indep binary binary-arch binary-indep clean
