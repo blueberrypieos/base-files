@@ -1,6 +1,11 @@
 PATH="/usr/bin:/bin:/usr/sbin:/sbin"
 export PATH
 
+if [ -z "${LANG-}" ]; then
+	LANG=C.UTF-8
+fi
+export LANG
+
 if [ "$(id -u)" = 0 ]; then
 	PS1="$(hostname -s):\w # "
 else

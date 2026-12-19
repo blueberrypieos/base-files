@@ -1,3 +1,10 @@
+base-files (17) blueberry-pie-os; urgency=medium
+
+  * /etc/profile sets LANG to C.UTF-8 when it is unset or empty, as zsh's
+    /etc/zprofile does.
+
+ -- Maxwell <maxwell@blueberrypieos.com>  Sat, 19 Dec 2026 21:30:35 +0000
+
 base-files (16) blueberry-pie-os; urgency=medium
 
   * The system account _greeter, uid and gid 92, runs the login greeter.
