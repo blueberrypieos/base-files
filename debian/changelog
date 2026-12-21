@@ -1,3 +1,11 @@
+base-files (18) blueberry-pie-os; urgency=medium
+
+  * pie-boot-partition finds the boot partition on a card with more than
+    one FAT slice: it picks the one labelled PIEBOOT. It also finds the
+    disk of a ZFS pool that names its device by media UUID.
+
+ -- Maxwell <maxwell@blueberrypieos.com>  Mon, 21 Dec 2026 20:08:41 +0000
+
 base-files (17) blueberry-pie-os; urgency=medium
 
   * /etc/profile sets LANG to C.UTF-8 when it is unset or empty, as zsh's

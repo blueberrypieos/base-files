@@ -2,9 +2,12 @@
 # SPDX-License-Identifier: BSD-2-Clause
 # Copyright (c) 2026 The Blueberry Pie OS Authors
 # usage: pie-boot-partition
-#   Prints the boot partition: the one FAT slice on the root's disk. On a
-#   ZFS root, that is the disk of the pool's first device. Exits 1 if
-#   there is no such slice, or more than one.
+#   Prints the boot partition: the FAT slice on the root's disk. On a ZFS
+#   root, that is the disk of the pool's first device, also when the pool
+#   names it by its media UUID. When the disk has more than one FAT slice,
+#   the boot partition is the one whose boot sector is labelled PIEBOOT.
+#   Exits 1 if there is no such slice, or more than one, or a label cannot
+#   be read.
 
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
@@ -15,6 +18,38 @@ boot_slices() {
 	done
 }
 
+media_slice() {
+	uuid=${1##*/media-}
+	[ "$uuid" != "$1" ] || return 1
+	ioreg -r -c IOMedia -k UUID -l 2>/dev/null | awk -v want="$uuid" '
+	function check() {
+		if (name != "" && toupper(uuid) == toupper(want)) { found = name; n++ }
+		name = ""; uuid = ""
+	}
+	/\+-o / { check() }
+	/"BSD Name" = "/ { split($0, f, "\""); name = f[4] }
+	/"UUID" = "/ { split($0, f, "\""); uuid = f[4] }
+	END { check(); if (n != 1) exit 1; print "/dev/" found }'
+}
+
+boot_sector() {
+	dd if="/dev/r${1#/dev/}" bs=512 count=1 2>/dev/null
+}
+
+boot_sector_bytes() {
+	boot_sector "$1" | dd bs=1 skip="$2" count="$3" 2>/dev/null
+}
+
+fat_label() {
+	[ "$(boot_sector "$1" | wc -c)" -eq 512 ] || return 1
+	[ "$(boot_sector_bytes "$1" 510 2 | od -A n -t x1 | tr -d ' \n')" = 55aa ] || return 1
+	case $(boot_sector_bytes "$1" 22 2 | od -A n -t u1 | tr -d ' \n') in
+	00) offset=71 ;;
+	*) offset=43 ;;
+	esac
+	boot_sector_bytes "$1" "$offset" 11 | tr -d '\000' | sed 's/ *$//'
+}
+
 main() {
 	dev=$(df / | awk 'NR == 2 { print $1 }')
 	case $dev in
@@ -22,7 +57,16 @@ main() {
 	*)
 		if command -v zpool > /dev/null 2>&1 &&
 			mount | awk '$2 == "on" && $3 == "/" && $4 == "(zfs," { found = 1 } END { exit !found }'; then
-			dev=$(zpool list -H -P -v "${dev%%/*}" 2>/dev/null | awk '$1 ~ "^/dev/disk" { print $1; exit }')
+			dev=$(zpool list -H -P -v "${dev%%/*}" 2>/dev/null | awk '$1 ~ "^/dev/disk" || $1 ~ "/media-" { print $1; exit }')
+			case $dev in
+			*/media-*)
+				media=$dev
+				if ! dev=$(media_slice "$media"); then
+					echo "pie-boot-partition: no single slice has the media UUID of $media" >&2
+					return 1
+				fi
+				;;
+			esac
 		fi
 		;;
 	esac
@@ -34,7 +78,7 @@ main() {
 	case $number in ''|*[!0-9]*) return 1 ;; esac
 	case $part in ''|*[!0-9]*) return 1 ;; esac
 	disk=/dev/disk$number
-	found=
+	fats=
 	slices=$(boot_slices "$disk") || return 1
 	for slice in $slices; do
 		case $slice in
@@ -43,14 +87,32 @@ main() {
 		esac
 		case $suffix in ''|*[!0-9]*) continue ;; esac
 		[ "$(fstyp "$slice" 2>/dev/null)" = msdos ] || continue
+		fats="$fats $slice"
+	done
+	set -- $fats
+	if [ $# -eq 0 ]; then
+		echo "pie-boot-partition: no FAT slice on $disk" >&2
+		return 1
+	fi
+	if [ $# -eq 1 ]; then
+		printf '%s\n' "$1"
+		return 0
+	fi
+	found=
+	for slice; do
+		if ! label=$(fat_label "$slice"); then
+			echo "pie-boot-partition: cannot read the label of $slice" >&2
+			return 1
+		fi
+		[ "$label" = PIEBOOT ] || continue
 		if [ -n "$found" ]; then
-			echo "pie-boot-partition: $found and $slice are both FAT" >&2
+			echo "pie-boot-partition: $found and $slice are both labelled PIEBOOT" >&2
 			return 1
 		fi
 		found=$slice
 	done
 	if [ -z "$found" ]; then
-		echo "pie-boot-partition: no FAT slice on $disk" >&2
+		echo "pie-boot-partition: no FAT slice labelled PIEBOOT among$fats" >&2
 		return 1
 	fi
 	printf '%s\n' "$found"
