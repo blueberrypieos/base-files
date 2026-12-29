@@ -1,0 +1,47 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 The Blueberry Pie OS Authors
+# usage: pie-machine [NAME]
+#   Prints what the loader found out about this machine, as NAME=value lines,
+#   or only NAME's value:
+#     MACHINE  the first name in the device tree's compatible property
+#     KIND     device with a device tree of its own, acpi with one that the
+#              loader made from ACPI tables, empty if neither is certain
+#     VENDOR, PRODUCT, ASSET
+#              the firmware's names for the machine, or empty
+#     CLOUD    ec2 on Amazon EC2, or empty
+#   Characters that a value may not have are left out. Exits 1 if the
+#   machine has no name.
+
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+
+ioreg -r -c IOPlatformExpertDevice -d 1 -w 0 2>/dev/null | awk -v only="${1:-}" '
+function text(line) {
+	if (line !~ /= <?"/) return ""
+	sub(/^[^=]*= <?"/, "", line)
+	sub(/">?$/, "", line)
+	return line
+}
+function clean(s) { gsub(/[^A-Za-z0-9 ,.()\/+_:-]/, "", s); return s }
+function show(name, value) {
+	if (only == "") print name "=" value
+	else if (only == name) print value
+}
+/^[ |]*"compatible" = / && all == "" { all = text($0) }
+/^[ |]*"pie,firmware-vendor" = / { vendor = clean(text($0)) }
+/^[ |]*"pie,firmware-product" = / { product = clean(text($0)) }
+/^[ |]*"pie,firmware-asset" = / { asset = clean(text($0)) }
+END {
+	n = split(all, names, "\",\"")
+	if (n && names[1] != "") kind = "device"
+	for (i = 1; i <= n; i++) if (names[i] == "pie,sbsa") kind = "acpi"
+	if (kind == "acpi" && (vendor == "Amazon EC2" || vendor == "AMAZON")) cloud = "ec2"
+	show("MACHINE", clean(names[1] ""))
+	show("KIND", kind)
+	show("VENDOR", vendor)
+	show("PRODUCT", product)
+	show("ASSET", asset)
+	show("CLOUD", cloud)
+	exit !n || names[1] == ""
+}'

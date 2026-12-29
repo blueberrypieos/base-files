@@ -1,0 +1,254 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 The Blueberry Pie OS Authors
+# usage: pie-login-policy [late]
+#   rc runs it at each start, before the console login. Its files in /var/run
+#   hold for this start only, so a card can move between machines.
+#
+#   On a machine with a device tree of its own, a board or a laptop, sshd
+#   takes passwords, and the user pie gets the default password if it has
+#   none. If /var/db/pie-login-policy says "default" or "own", pie had one,
+#   and it stays removed. A system without that file is left as it is.
+#   On a machine with ACPI, such as a server, sshd takes only keys. If pie
+#   still has the default password, it is taken away. While pie has none,
+#   sudo asks pie for none. If sudo does not take that rule, the password
+#   stays, for sudo only, and the console and the system log say so at each
+#   start. The way out is a password of your own: log in with a key over ssh
+#   and run passwd.
+#
+#   A password that somebody set stays, and so does its removal. A file in
+#   /etc/ssh/sshd_config.d or /etc/sudoers.d takes precedence over this
+#   program's.
+#
+#   /var/run/pie-login-policy.done is there once all this is so. Until then a
+#   server and a machine that is not known take no password: neither
+#   pie-console-login nor sshd, which pie-before-sshd.d/10-login-policy tells.
+#
+#   If pie is locked, nobody can say whether it has the default password. It
+#   does not hold then, so that is no error: the next start looks again.
+#
+#   late is a launchd job: if that run did not do all, it tries again until
+#   it has, and then sshd starts anew. It does not ask again about a password
+#   that was not the default, as the directory service counts that as a wrong
+#   login.
+
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+umask 077
+
+default=blueberry
+record=/var/db/dslocal/nodes/Default/users/pie.plist
+note=/var/db/pie-login-policy
+run=/var/run
+sshd=$run/sshd_config.d
+sudo=$run/sudoers.d
+done=$run/pie-login-policy.done
+asked=$run/pie-login-policy.asked
+status=0
+
+say() {
+	echo "pie-login-policy: $*" >&2
+}
+
+# password: whether pie has one, yes, no or unknown. The record always has a
+# generateduid, so one without it was not read.
+password() {
+	grep -q ShadowHashData "$record" 2>/dev/null
+	case $? in
+	0) echo yes ;;
+	1) grep -q generateduid "$record" 2>/dev/null && echo no || echo unknown ;;
+	*) echo unknown ;;
+	esac
+}
+
+# "giving" is there first: after an end in between, the next start knows whose
+# password it finds, and gives one if it finds none.
+give_default() {
+	put_note giving
+	if dscl . -passwd /Users/pie "$default" && [ "$(password)" = yes ]; then
+		put_note default
+	else
+		say "pie's password could not be set"
+		status=1
+	fi
+}
+
+# put_note WORD: the old word stays until the new one is whole. Without it only
+# a board may later give pie a default password that nobody asked for, so that
+# is no error.
+put_note() {
+	echo "$1" | put 600 "$note" || say "$note cannot be written"
+}
+
+# allow_sudo: sudo asks pie for no password. 1 if the rule cannot be written,
+# 2 if sudo does not take it: it has to list the rule for all commands, and to
+# give pie a shell of root's, which a later rule could ask a password for.
+allow_sudo() {
+	echo "pie ALL=(ALL) NOPASSWD: ALL" | put 440 "$sudo/pie-login-policy" || return 1
+	sudo -n -l -U pie 2>/dev/null < /dev/null | grep -q '^ *(ALL) NOPASSWD: ALL$' &&
+		sudo -n -u pie sudo -k -n /bin/sh -c : > /dev/null 2>&1 < /dev/null || return 2
+}
+
+# dscl changes a password only if the old one is right, here to itself.
+# Error 5000 says that it is not, and 5301 that the account is locked. Any
+# other leaves the question open. $asked has a line for each question that
+# got no answer, written before it, so that neither a full disk nor an end
+# in between can make it come more than three times in a start.
+take_default() {
+	! grep -q answered "$asked" 2>/dev/null || return 0
+	n=$(grep -c asking "$asked" 2>/dev/null) || n=${n:-0}
+	if [ "$n" -ge 3 ]; then
+		say "pie may still have the default password on this machine: the answer cannot be written"
+		status=1
+		return
+	fi
+	if ! echo asking >> "$asked"; then
+		say "pie may still have the default password on this machine: $asked cannot be written"
+		status=1
+		return
+	fi
+	if out=$(dscl . -passwd /Users/pie "$default" "$default" 2>&1); then
+		rm -f "$asked"
+		[ "$(cat "$note" 2>/dev/null)" = default ] || put_note default
+		# Without sudo there is nothing that pie could lose.
+		if command -v sudo > /dev/null && ! allow_sudo; then
+			rm -f "$sudo/pie-login-policy"
+			kept="pie keeps the default password, for sudo only, as sudo does not take the rule in $sudo. Log in with a key over ssh and set another password with passwd"
+			say "$kept"
+			[ -n "$again" ] || logger -t pie-login-policy "$kept" || :
+			status=1
+			return
+		fi
+		put_note unset
+		dscl . -delete /Users/pie ShadowHashData
+		if [ "$(password)" != no ]; then
+			rm -f "$sudo/pie-login-policy"
+			say "pie may still have the default password on this machine: it could not be taken away"
+			status=1
+		else
+			dscl . -delete /Users/pie AuthenticationAuthority || :
+			say "the default password does not hold on this machine"
+		fi
+		return
+	fi
+	case $out in
+	*"(error 5000)"*)
+		echo answered >> "$asked"
+		[ "$(cat "$note" 2>/dev/null)" = own ] || put_note own
+		;;
+	*"(error 5301)"*)
+		echo answered >> "$asked"
+		say "pie is locked. If it still has the default password, that holds from the moment it is unlocked to the next start"
+		;;
+	*)
+		rm -f "$asked"
+		say "pie may still have the default password on this machine: ${out:-dscl failed}"
+		status=1
+		;;
+	esac
+}
+
+
+# put MODE FILE: FILE in one step, from the input.
+put() {
+	cat > "$2.new" && chmod "$1" "$2.new" && mv "$2.new" "$2"
+}
+
+# sshd_rule yes|no: whether sshd takes passwords.
+sshd_rule() {
+	printf 'PasswordAuthentication %s\nKbdInteractiveAuthentication %s\n' "$1" "$1" |
+		put 600 "$sshd/pie-login-policy.conf"
+}
+
+user_rules() {
+	if [ ! -f "$record" ] && ls "${record%/*}" > /dev/null 2>&1; then
+		return 0
+	fi
+	uid=$(dscl . -read /Users/pie UniqueID 2>/dev/null) || uid=
+	case $uid in
+	"UniqueID: 501") ;;
+	UniqueID:*) return 0 ;;
+	*)
+		say "the directory service does not answer"
+		status=1
+		return 0
+		;;
+	esac
+	has=$(password)
+	if [ "$has" = unknown ]; then
+		say "$record cannot be read: pie's password stays as it is"
+		status=1
+		return 0
+	fi
+	if [ "$kind" = device ]; then
+		[ -e "$note" ] || return 0
+		# With a password that somebody set, "unset", or a word that is not
+		# known, becomes "own": removed later, it does not come back as the
+		# default. Without one, such a word is no reason to leave pie so.
+		if ! word=$(cat "$note"); then
+			status=1
+			return 0
+		fi
+		case $has-$word in
+		*-default|*-own) ;;
+		yes-giving) put_note default ;;
+		yes-*) put_note own ;;
+		*) give_default ;;
+		esac
+		return 0
+	fi
+	if [ "$has" = yes ]; then
+		take_default
+		return 0
+	fi
+	allow_sudo
+	case $? in
+	1) status=1 ;;
+	2) say "sudo does not take the rule in $sudo: pie, who has no password, cannot use sudo" ;;
+	esac
+}
+
+late() {
+	tries=0
+	while [ ! -e "$done" ]; do
+		# The console hears of it now and then.
+		if [ $((tries % 60)) = 0 ]; then
+			"$0" again 2>> /dev/console
+		else
+			"$0" again 2> /dev/null
+		fi
+		tries=$((tries + 1))
+		if [ -e "$done" ]; then
+			[ ! -x /usr/libexec/sshd-start ] || /usr/libexec/sshd-start again
+			break
+		fi
+		[ $tries -lt 30 ] && sleep 2 || sleep 60
+	done
+}
+
+again=
+case ${1:-} in
+"")
+	rm -rf "$sshd" "$sudo" "$done" "$asked"
+	;;
+again)
+	again=1
+	rm -f "$sudo/pie-login-policy"
+	;;
+late) late; exit ;;
+*) echo "usage: pie-login-policy [late]" >&2; exit 2 ;;
+esac
+mkdir -p "$sshd" "$sudo" && chmod 700 "$sshd" "$sudo"
+
+kind=$(/usr/libexec/pie-machine KIND)
+case $kind in
+device) sshd_rule yes || status=1 ;;
+acpi) sshd_rule no || status=1 ;;
+*)
+	say "the machine is not known: no password is changed"
+	exit 1
+	;;
+esac
+user_rules
+[ $status != 0 ] || echo "x" > "$done"
+exit $status

@@ -1,0 +1,22 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 The Blueberry Pie OS Authors
+# usage: getty runs it in place of login, with login's arguments
+#   On a server, or a machine that is not known, nobody logs in here while
+#   the user pie may still have the default password: until pie-login-policy
+#   has settled it in this start and written
+#   /var/run/pie-login-policy.done.
+
+PATH=/usr/bin:/bin:/usr/sbin:/sbin
+export PATH
+
+if [ ! -e /var/run/pie-login-policy.done ] &&
+    [ "$(/usr/libexec/pie-machine KIND)" != device ]; then
+	echo
+	echo "No login here yet: the user pie may still have the default password."
+	echo "This is tried again. If it stays so, log in with a key over ssh and set"
+	echo "a password of your own with passwd."
+	sleep 5
+	exit 1
+fi
+exec login "$@"

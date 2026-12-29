@@ -1,6 +1,9 @@
 PATH="/usr/bin:/bin:/usr/sbin:/sbin"
 export PATH
 
+if [ -z "${LANG-}" ] && [ -r /etc/pie/locale.conf ]; then
+	LANG=$(sed -n '/^LANG=[A-Za-z0-9_.@-]*$/{s/^LANG=//p;q;}' /etc/pie/locale.conf)
+fi
 if [ -z "${LANG-}" ]; then
 	LANG=C.UTF-8
 fi

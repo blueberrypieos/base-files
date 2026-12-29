@@ -6,3 +6,6 @@ daemon:*:1:1::0:0:System Services:/var/root:/usr/bin/false
 _sshd:*:75:75::0:0:sshd Privilege separation:/var/empty:/usr/bin/false
 _apt:*:42:42::0:0:APT downloads (apt's sandbox user):/var/empty:/usr/bin/false
 _greeter:*:92:92::0:0:Login greeter:/var/empty:/usr/bin/false
+_sndio:*:91:91::0:0:Sound service:/var/empty:/usr/bin/false
+_tss:*:89:89::0:0:TPM access broker:/var/empty:/usr/bin/false
+_ntp:*:88:88::0:0:Time service:/var/empty:/usr/bin/false

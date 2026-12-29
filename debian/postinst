@@ -11,11 +11,25 @@ if [ "$1" = configure ]; then
 	node=/var/db/dslocal/nodes/Default
 	if [ -d "$node/users" ] && [ -d "$node/groups" ]; then
 		added=
+		groups=$(dscl . -list /Groups PrimaryGroupID 2>/dev/null) || groups=
 		for f in /usr/share/base-files/dslocal/users/*.plist \
 			/usr/share/base-files/dslocal/groups/*.plist; do
 			[ -f "$f" ] || continue
 			t="$node/${f#/usr/share/base-files/dslocal/}"
 			[ -e "$t" ] && continue
+			case $f in
+			*/groups/*)
+				name=${f##*/}
+				name=${name%.plist}
+				gid=$(awk -F: -v name="$name" '$1 == name { print $3 }' /etc/group)
+				other=$(printf '%s\n' "$groups" |
+					awk -v gid="$gid" 'gid != "" && $NF == gid { print $1; exit }')
+				if [ -n "$other" ]; then
+					echo "base-files: the group $name is not added, its number $gid belongs to $other"
+					continue
+				fi
+				;;
+			esac
 			install -m 600 "$f" "$t.tmp"
 			mv "$t.tmp" "$t"
 			added=1
@@ -45,4 +59,5 @@ if [ "$1" = configure ]; then
 			dscl . -delete /Groups/input
 		fi
 	fi
+	[ -d /var/run/sshd_config.d ] || /usr/libexec/pie-login-policy || :
 fi

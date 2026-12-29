@@ -13,8 +13,8 @@ Package: base-files
 Architecture: darwin-arm64
 Essential: yes
 Priority: required
-Depends: libsystem, opendirectoryd
-Breaks: dhcpc (<< 4)
+Depends: iokit-tools, libsystem, opendirectoryd
+Breaks: blueberry-pie-os-init (<< 8), dhcpc (<< 4), openssh (<< 10.6p1+ds1-3~)
 Description: root layout, /etc defaults and licence texts
  The root's directories. /etc, /tmp and /var are links into /private.
  The defaults in /etc. init runs /etc/rc at boot and /etc/rc.shutdown

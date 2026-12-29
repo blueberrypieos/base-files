@@ -31,8 +31,13 @@ binary-arch: build-arch
 	install -D -m 755 usr/libexec/clock-wait $(D)/usr/libexec/clock-wait
 	install -m 755 usr/libexec/greeter-video $(D)/usr/libexec/
 	install -m 755 debian/build/root/usr/libexec/kernel-log $(D)/usr/libexec/
-	install -D -m 755 usr/libexec/pie-boot-partition $(D)/usr/libexec/pie-boot-partition
+	install -m 755 usr/libexec/pie-boot-partition usr/libexec/pie-machine usr/libexec/pie-login-policy \
+		usr/libexec/pie-console-login $(D)/usr/libexec/
+	install -D -m 755 usr/libexec/pie-before-sshd.d/10-login-policy $(D)/usr/libexec/pie-before-sshd.d/10-login-policy
 	install -D -m 644 etc/apt/apt.conf.d/50clock-wait $(D)/private/etc/apt/apt.conf.d/50clock-wait
+	install -D -m 644 launchd/com.blueberrypieos.system.login-policy.plist \
+		$(D)/System/Library/LaunchDaemons/com.blueberrypieos.system.login-policy.plist
+	install -d -m 755 $(D)/private/etc/pie $(D)/private/etc/pie/time-servers.d
 	chmod 600 $(D)/private/etc/master.passwd
 	set -e; grep -v '^#' etc/passwd | while IFS=: read -r name pw uid gid gecos home shell; do \
 		python3 -I debian/dslocal-record user $(T) --name "$$name" --uid "$$uid" --gid "$$gid" \

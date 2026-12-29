@@ -1,3 +1,56 @@
+base-files (23) blueberry-pie-os; urgency=medium
+
+  * Add the user and the group _ntp for the time service.
+  * rc leaves the clock to pie-clock if that is installed.
+
+ -- Maxwell <maxwell@blueberrypieos.com>  Mon, 28 Dec 2026 03:17:38 +0000
+
+base-files (22) blueberry-pie-os; urgency=medium
+
+  * New pie-machine: the names the loader gives this machine.
+  * New pie-login-policy, which rc runs at each start. On a board sshd
+    takes passwords, and in a new image the user pie gets the default
+    password. On a machine with ACPI, such as a server, the default
+    password does not hold, sshd takes only keys, and sudo asks pie for no
+    password while pie has none. A password that somebody set stays.
+    A launchd job tries again what failed.
+  * On a server the console takes no login while pie may still have the
+    default password.
+  * rc reads names of time servers from /etc/pie/time-servers.d, before
+    pool.ntp.org.
+  * rc does not start sshd any more. It is a launchd job of openssh.
+  * Add the user _tss and the group tss for the security chip.
+  * On an Amazon EC2 instance with pie-ec2, rc leaves the boot partition
+    alone. The keys and settings come from pie-ec2.
+  * rc adds keys to an authorized_keys file without a newline at its end
+    on lines of their own.
+
+ -- Maxwell <maxwell@blueberrypieos.com>  Mon, 28 Dec 2026 03:09:17 +0000
+
+base-files (21) blueberry-pie-os; urgency=medium
+
+  * rc starts IPv6 on lo0 only, as dhcpc 6 starts it on the other
+    interfaces, and says so when ip6config is not installed.
+
+ -- Maxwell <maxwell@blueberrypieos.com>  Fri, 25 Dec 2026 05:21:18 +0000
+
+base-files (20) blueberry-pie-os; urgency=medium
+
+  * Add the group usb. Its members may open USB devices that no driver uses.
+  * Add the group everyone, so that ACL entries can name it.
+  * An upgrade does not add a group whose number another group has.
+
+ -- Maxwell <maxwell@blueberrypieos.com>  Fri, 25 Dec 2026 03:47:40 +0000
+
+base-files (19) blueberry-pie-os; urgency=medium
+
+  * rc runs pie-setup, if it is installed, before the services start.
+  * /etc/profile takes LANG from /etc/pie/locale.conf when it is unset or
+    empty. Without that file it is C.UTF-8, as before.
+  * The system account _sndio, uid and gid 91, runs the sound service.
+
+ -- Maxwell <maxwell@blueberrypieos.com>  Thu, 24 Dec 2026 03:00:00 +0000
+
 base-files (18) blueberry-pie-os; urgency=medium
 
   * pie-boot-partition finds the boot partition on a card with more than

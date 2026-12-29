@@ -7,7 +7,12 @@ Files-Included:
  usr/libexec/clock-wait
  usr/libexec/greeter-video
  usr/libexec/kernel-log.c
+ usr/libexec/pie-before-sshd.d/*
  usr/libexec/pie-boot-partition
+ usr/libexec/pie-console-login
+ usr/libexec/pie-login-policy
+ usr/libexec/pie-machine
+ launchd/com.blueberrypieos.system.login-policy.plist
  licenses/APSL-1.0
  licenses/APSL-1.1
  licenses/APSL-1.2

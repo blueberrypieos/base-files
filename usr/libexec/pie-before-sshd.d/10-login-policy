@@ -1,0 +1,18 @@
+#!/bin/sh
+# SPDX-License-Identifier: BSD-2-Clause
+# Copyright (c) 2026 The Blueberry Pie OS Authors
+# usage: sshd-start of openssh runs it, and explains the words
+#   Until pie-login-policy is done, sshd takes no password on a server or a
+#   machine that is not known. After that, /etc/ssh/sshd_config decides. If it
+#   does not read the policy's rule, sshd takes none unless a Match block there
+#   allows it.
+kind=$(/usr/libexec/pie-machine KIND)
+if [ "$kind" = device ]; then
+	echo usual
+elif [ ! -e /var/run/pie-login-policy.done ]; then
+	echo none
+elif grep -q "^Include /var/run/sshd_config.d/" /etc/ssh/sshd_config; then
+	echo usual
+else
+	echo match
+fi

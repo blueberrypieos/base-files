@@ -51,6 +51,31 @@ if [ -x /usr/libexec/trustcache ]; then
 	/usr/libexec/trustcache || echo "rc: the trust cache was not loaded" >&2
 fi
 
+# pie-setup.txt on the boot partition: the host name, the time zone, the
+# password and the other settings of the first setup, before the services
+# start and before sshd accepts a login. pie-setup stops by itself after
+# about 60 s. If it hangs in the kernel, the boot goes on after 70 s.
+# pie-ec2 sets up an Amazon EC2 instance instead: where it is installed, rc
+# mounts the boot partition neither here nor for the ssh keys below.
+cloud=$(/usr/libexec/pie-machine CLOUD) || cloud=
+boot_look=1
+[ "$cloud" != ec2 ] || [ ! -x /usr/libexec/pie-ec2 ] || boot_look=
+if [ -n "$boot_look" ] && [ -x /usr/libexec/pie-setup ]; then
+	/usr/libexec/pie-setup &
+	pid=$!
+	n=0
+	while [ "$n" -lt 700 ] && kill -0 "$pid" 2>/dev/null; do
+		sleep 0.1
+		n=$((n + 1))
+	done
+	if kill -0 "$pid" 2>/dev/null; then
+		kill -KILL "$pid" 2>/dev/null
+		echo "rc: pie-setup did not end in 70 s" >&2
+	else
+		wait "$pid" || echo "rc: pie-setup failed" >&2
+	fi
+fi
+
 (
 	trap '' HUP
 	/usr/libexec/kernel-log rotate &
@@ -247,19 +272,12 @@ if [ -x /usr/sbin/mDNSResponder ]; then
 	/usr/sbin/mDNSResponder
 fi
 
-# IPv6 starts on lo0 and on each Ethernet interface. Each gets a
-# link-local address. rtsol asks the routers for SLAAC addresses and a
-# default route once the link-local address is past its duplicate check.
+# IPv6 starts on lo0 here, with the address ::1. dhcpc starts it on the
+# Ethernet interfaces, Wi-Fi ones too, and asks their routers.
 if [ -x /sbin/ip6config ]; then
 	ip6config start-v6 lo0
-	for i in $(ifconfig -l); do
-		case "$i" in
-		en*)
-			ip6config start-v6 "$i"
-			( trap '' HUP; sleep 2; rtsol "$i" >/dev/null 2>&1 ) &
-			;;
-		esac
-	done
+else
+	echo "rc: /sbin/ip6config is not installed, so IPv6 does not work" >&2
 fi
 
 # The users' home directories, owned by them: the volume's files are
@@ -284,6 +302,8 @@ fi
 # takes an ssh file there in the same way. The boot partition is the FAT
 # volume on the root's disk (pie-boot-partition), mounted read-only for a
 # moment.
+# On an Amazon EC2 instance with pie-ec2 rc does not read it: the way back in
+# there is the disk attached to another instance.
 # add_keys FILE HOME USER: FILE's keys not in HOME's already, added. A
 # link there, which the user may have made, is left alone: root would
 # write and chown what it points to.
@@ -294,6 +314,7 @@ add_keys() {
 	fi
 	install -d -m 700 "$2/.ssh"
 	touch "$2/.ssh/authorized_keys"
+	[ -z "$(tail -c 1 "$2/.ssh/authorized_keys")" ] || echo >> "$2/.ssh/authorized_keys"
 	tr -d '\r' < "$1" | while IFS= read -r k; do
 		case "$k" in ""|"#"*) continue ;; esac
 		grep -qxF -- "$k" "$2/.ssh/authorized_keys" ||
@@ -309,7 +330,8 @@ boot_umount() {
 	done
 	[ "$1" = ro ] && umount -f "$boot_mnt" 2>/dev/null
 }
-boot=$(/usr/libexec/pie-boot-partition) || boot=
+boot=
+[ -z "$boot_look" ] || boot=$(/usr/libexec/pie-boot-partition) || boot=
 if [ -n "$boot" ] && [ "$(fstyp "$boot" 2>/dev/null)" = msdos ] &&
     boot_dir=$(mktemp -d /tmp/boot.XXXXXX); then
 	boot_mnt=$boot_dir/fat
@@ -372,13 +394,28 @@ dhcpc -a &
 # Pi 5's keeps time while it is off only with a battery). rc writes
 # /var/run/clock-synced once NTP has set the clock; apt update waits for
 # that, 30 s at most (/usr/libexec/clock-wait), as https needs the time
-# to check certificates.
-if [ -x /usr/sbin/ntpdate ]; then
+# to check certificates. Nothing else may set the clock meanwhile: ntpdate
+# measures how far it is off and then steps it by that much. The servers
+# take turns: those that /etc/pie/time-servers.d/*.conf name, one name in a
+# line, in the order of the files, then pool.ntp.org. A file with a line
+# "# cloud: NAME" is read only where pie-machine gives that CLOUD. If
+# pie-clock is installed, its launchd job sets the clock.
+time_servers() {
+	for f in /etc/pie/time-servers.d/*.conf; do
+		[ -f "$f" ] || continue
+		want=$(sed -n 's/^# cloud: *\([a-z0-9]*\)$/\1/p' "$f" | head -n 1)
+		[ -z "$want" ] || [ "$want" = "$cloud" ] || continue
+		sed -n '/^[A-Za-z0-9][A-Za-z0-9.:-]*$/p' "$f"
+	done
+	echo pool.ntp.org
+}
+if [ -x /usr/sbin/ntpdate ] && [ ! -x /usr/libexec/pie-clock ]; then
 	(
 		trap '' HUP
 		elapsed=0
+		set -- $(time_servers)
 		while [ "$elapsed" -lt 120 ]; do
-			ntpdate -s -b -u -p 1 -t 1 pool.ntp.org >/dev/null 2>&1 &
+			ntpdate -s -b -u -p 1 -t 1 "$1" >/dev/null 2>&1 &
 			pid=$!
 			while kill -0 "$pid" 2>/dev/null && [ "$elapsed" -lt 120 ]; do
 				sleep 1
@@ -393,6 +430,8 @@ if [ -x /usr/sbin/ntpdate ]; then
 				touch /var/run/clock-synced
 				break
 			fi
+			set -- "$@" "$1"
+			shift
 			[ "$elapsed" -lt 120 ] || break
 			sleep 1
 			elapsed=$((elapsed + 1))
@@ -400,11 +439,9 @@ if [ -x /usr/sbin/ntpdate ]; then
 	) &
 fi
 
-# sshd: its host keys on the first boot, then the daemon.
-if [ -x /usr/sbin/sshd ]; then
-	ssh-keygen -A
-	/usr/sbin/sshd
-fi
+# Who may log in with a password on this machine, before the console login
+# and sshd: pie-login-policy says how. Its launchd job does what is left.
+/usr/libexec/pie-login-policy
 
 # The whatis databases that apropos and whatis search, if missing:
 # doc_cmds' postinst makes them on the target, but not in a root built
