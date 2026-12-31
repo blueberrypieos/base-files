@@ -1,3 +1,11 @@
+base-files (24) blueberry-pie-os; urgency=medium
+
+  * rc saves the whole panic log even if some bytes are damaged.
+    It uses the current time if it cannot read the panic date.
+  * rc reads the last key on the boot partition even without a newline.
+
+ -- Maxwell <maxwell@blueberrypieos.com>  Thu, 31 Dec 2026 01:51:18 +0000
+
 base-files (23) blueberry-pie-os; urgency=medium
 
   * Add the user and the group _ntp for the time service.

@@ -24,12 +24,19 @@ rm -rf /var/run/* /tmp/* 2>/dev/null
 # says 1970. The newest 10 by N are kept.
 panic_log=""
 rm -f /var/log/.panic.new
-if (umask 077; sysctl -n kern.previous_panic > /var/log/.panic.new) 2>/dev/null &&
-	grep -q . /var/log/.panic.new; then
-	t=$(sed -n 's/^ *Calendar: 0x\([0-9a-fA-F]*\) .*/\1/p' /var/log/.panic.new | head -n 1)
+if (
+	umask 077
+	export LC_ALL=C
+	set -o pipefail
+	text=$(sysctl -b kern.previous_panic | tr '\000\n\001-\010\013-\037\177-\377' '\n\r?') &&
+	[ -n "$text" ] &&
+	{ printf '%s' "$text" | tr '\n\r' '?\n' || :; } > /var/log/.panic.new
+) 2>/dev/null && [ -s /var/log/.panic.new ]; then
+	t=$(LC_ALL=C sed -n 's/^ *Calendar: 0x\([[:xdigit:]]\{8\}\) .*/\1/p' /var/log/.panic.new | head -n 1)
 	t=$((0x${t:-0}))
-	[ "$t" -gt 0 ] || t=$(date +%s)
-	t=$(date -u -r "$t" +%Y-%m-%d-%H%M%S)
+	if [ "$t" -eq 0 ] || ! t=$(date -u -r "$t" +%Y-%m-%d-%H%M%S); then
+		t=$(date -u +%Y-%m-%d-%H%M%S)
+	fi
 	# The saved logs as "N NAME", the newest first (N without its zeros,
 	# which would make it octal in $(( ))).
 	panic_logs() {
@@ -38,7 +45,9 @@ if (umask 077; sysctl -n kern.previous_panic > /var/log/.panic.new) 2>/dev/null 
 	}
 	n=$(panic_logs | sed -n '1s/ .*//p')
 	panic_log=/var/log/$(printf 'panic-%04d-%s.panic' $((${n:-0} + 1)) "$t")
-	mv /var/log/.panic.new "$panic_log"
+	mv /var/log/.panic.new "$panic_log" || panic_log=
+fi
+if [ -n "$panic_log" ]; then
 	panic_logs | sed 1,10d | while read -r n f; do
 		rm -f "/var/log/$f"
 	done
@@ -315,7 +324,7 @@ add_keys() {
 	install -d -m 700 "$2/.ssh"
 	touch "$2/.ssh/authorized_keys"
 	[ -z "$(tail -c 1 "$2/.ssh/authorized_keys")" ] || echo >> "$2/.ssh/authorized_keys"
-	tr -d '\r' < "$1" | while IFS= read -r k; do
+	tr -d '\r' < "$1" | while IFS= read -r k || [ -n "$k" ]; do
 		case "$k" in ""|"#"*) continue ;; esac
 		grep -qxF -- "$k" "$2/.ssh/authorized_keys" ||
 			printf '%s\n' "$k" >> "$2/.ssh/authorized_keys"
