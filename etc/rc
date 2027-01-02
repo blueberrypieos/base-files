@@ -1,6 +1,6 @@
 #!/bin/sh
 # SPDX-License-Identifier: BSD-2-Clause
-# Copyright (c) 2026 The Blueberry Pie OS Authors
+# Copyright (c) 2026-2027 The Blueberry Pie OS Authors
 #
 # /etc/rc: run by init at boot, before the console login starts.
 
@@ -247,6 +247,11 @@ load_kexts() {
 }
 
 load_kexts /usr/lib/blueberry-pie-os/kexts.early
+if [ ! -e /usr/lib/blueberry-pie-os/kexts.early ]; then
+	debs=$(find /var/cache/apt/archives -name 'blueberry-pie-os-kernel*.deb' ! -name '*-dev_*' -size +0 2>/dev/null)
+	echo "rc: files of the kernel package are missing, and the network may not work. As root, install a kernel package with dpkg -i, then restart." >&2
+	echo "rc: kernel packages on this device: ${debs:-none, copy one from another computer}" >&2
+fi
 
 # kextd then loads the other kexts when IOKit matches one of their drivers
 # to a device. It checks in with init, sends their drivers to IOKit, checks

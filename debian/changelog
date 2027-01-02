@@ -1,3 +1,10 @@
+base-files (25) blueberry-pie-os; urgency=medium
+
+  * rc says how to install the kernel package again when its files are
+    missing, for example after a power failure while it was being replaced.
+
+ -- Maxwell <maxwell@blueberrypieos.com>  Sat, 02 Jan 2027 10:52:39 +0000
+
 base-files (24) blueberry-pie-os; urgency=medium
 
   * rc saves the whole panic log even if some bytes are damaged.
